@@ -1,224 +1,154 @@
-# Course Assistant — Full Stack
+# Course Assistant
 
-## Deploy to Vercel (one website, one link)
+An AI tutor for college courses. Teachers add a course's syllabus, modules and common mistakes, and students ask questions in a chat that stays on that course. Admins manage users.
 
-1. **GitHub:** create a repository and upload this folder (never upload `.env`).
-2. **MongoDB Atlas:** create a free cluster and a database user. Under Network Access allow
-   `0.0.0.0/0` (Vercel's addresses change, so use a strong database password). Copy the
-   connection string and add the database name, e.g. `...mongodb.net/course-assistant`.
-3. **Groq:** create an API key at console.groq.com.
-4. **Vercel:** Add New Project, import the repository, keep the root directory as is, and add
-   these environment variables:
+**Live demo:** <add your Vercel link here>
 
-   | Name | Value |
-   |---|---|
-   | `MONGODB_URI` | Atlas connection string |
-   | `JWT_SECRET` | a long random string (40+ characters) |
-   | `GROQ_API_KEY` | your Groq key |
+![Chat screen](docs/chat.png)
 
-   | `SIGNUP_CODE` | a code you give only to your students; without it anyone can register |
+## Features
 
-   Optional: `CHAT_LIMIT_PER_DAY` (per user, default 30), `CHAT_LIMIT_PER_MINUTE` (default 5),
-   `SITE_LIMIT_PER_DAY` (everyone together, default 200; resets 05:30 IST),
-   `GROQ_FALLBACK_MODELS` (default `openai/gpt-oss-120b,qwen/qwen3.8-27b`).
-5. Deploy, then check: register, log in, ask two or three questions, refresh the chat page.
-   `/api/health` should show `{"status":"ok"}`.
+- **Course-specific AI tutor.** Each answer is generated with the course's syllabus, modules, learning objectives and common mistakes in the prompt, plus the last 10 messages for context.
+- **Three roles.** Students chat. Faculty also create and edit their own courses (draft or published). Admins manage every course and user.
+- **Admin tools.** Change roles, block or unblock accounts, and reset passwords. Changes take effect on the user's next request.
+- **Guardrails.** The tutor refuses off-topic requests, ignores attempts to change its role, and points students in distress to help.
+- **Usage limits.** Per-user (per minute and per day) and site-wide daily limits protect the free AI quota.
+- **Model fallback.** If the main Groq model is rate-limited or unavailable, the server tries backup models.
+- **Responsive UI.** Works on phones, with a chat drawer, markdown rendering and copy buttons.
 
-**Make yourself admin:** register on the site, put the Atlas connection string in your local
-`backend/.env`, then run `cd backend` and `node src/scripts/setUserRole.js you@example.com admin`.
+## Tech stack
 
-## Managing users
+| Layer | Technology |
+| --- | --- |
+| Frontend | React 18, Vite, React Router, Axios, react-markdown |
+| Backend | Node.js, Express |
+| Database | MongoDB Atlas, Mongoose |
+| AI | Groq API (`openai/gpt-oss-20b` by default, with fallbacks) |
+| Auth | JWT, bcrypt |
+| Hosting | Vercel (static frontend and serverless API in one project) |
 
-Admins have a **Users** page: change roles, block or unblock accounts, and reset passwords
-(it shows a temporary password once). Keep two admin accounts, so one can reset the other.
-People change their own password by clicking their initial in the top bar.
+## How it works
+
+```
+Browser (React)  --/api-->  Express API (Vercel function)  -->  MongoDB Atlas
+                                      |
+                                      +-->  Groq (AI model)
+```
+
+1. The browser sends the question to `POST /api/chat` with a JWT.
+2. The server checks the login, chat ownership, course visibility and usage limits.
+3. It builds a system prompt from the course, adds recent messages, and calls Groq.
+4. The question and answer are saved, and the answer is returned.
+
+Only the backend holds the database and AI credentials. The browser never sees them.
+
+## Project structure
+
+```
+api/index.js          Vercel entry point for the backend
+vercel.json           Build, routing and security headers
+backend/src/
+  app.js              Express app and middleware order
+  routes/             auth, courses, conversations, chat, admin
+  models/             User, Course, Conversation, Message, Usage
+  middleware/auth.js  JWT check and role guards
+  utils/              Rate limiter, course visibility rule
+  scripts/            Set a user's role, seed courses and demo data
+frontend/src/
+  pages/              One file per screen
+  components/         Navbar, chat list, auth form, teacher guide
+  api/                Axios client and stored-login helpers
+```
+
+## Security notes
+
+- Passwords are stored as bcrypt hashes, never in plain text.
+- Role is never accepted from the sign-up request. Everyone starts as a student.
+- Every chat and conversation query is filtered by the logged-in user's id.
+- The database is checked on every request, so blocking a user or resetting a password signs out old sessions.
+- Input is limited in size, and only plain text is accepted for login fields.
+- Optional sign-up code limits who can register.
+
+This is a student project and has not had a professional security audit.
 
 ## Run locally
 
-Needs Node.js 20.19 or newer (22 recommended). Copy `backend/.env.example` to `backend/.env`.
+Requires Node.js 20.19 or newer and a MongoDB database (a free Atlas cluster works).
 
-## Backend (`/backend`)
+```bash
+git clone https://github.com/ShubhashreeShinde/course-assistant-fullstack.git
+cd course-assistant-fullstack
+```
+
+**Backend**
 
 ```bash
 cd backend
 npm install
-```
-
-Edit `.env`:
-```
-MONGODB_URI=mongodb://localhost:27017/course-assistant
-JWT_SECRET=some_random_string
-GROQ_API_KEY=your_groq_api_key
-PORT=5000
-```
-
-Seed the three demo courses (DBMS, OS, Python) once:
-```bash
-node src/scripts/seedCourses.js
-```
-(This is now optional — the server auto-seeds these on startup if the
-`courses` collection is empty, so you can skip straight to `npm run dev`.)
-
-Run the server:
-```bash
+cp .env.example .env     # then fill in your own values
 npm run dev
 ```
 
-## Frontend (`/frontend`)
+**Frontend** (in a second terminal)
 
 ```bash
 cd frontend
 npm install
-```
-
-No frontend `.env` is needed: in development, `/api` is forwarded to the backend on port 5000.
-
-Run it:
-```bash
 npm run dev
 ```
 
-Open http://localhost:5173 — register an account, pick a course from the
-dashboard, start a chat, and it'll call the Groq-powered `/api/chat` endpoint.
+Open http://localhost:5173 and register. The first run adds three default courses (DBMS, OS, Python).
 
-## What was added/fixed vs. the notes
+### Environment variables (`backend/.env`)
 
-- **Backend routes were still stubs** in the uploaded zip (returned `[]` /
-  "Not implemented yet") — replaced with the real implementations.
-- **Added `GET /api/conversations/:id`** — the chat page needs this to load
-  the conversation header, but it wasn't in the original route list.
-- **Fixed a duplicate-message bug** in `chat.js`: the original code appended
-  `message` to the LLM payload a second time even though it was already in
-  `recentMessages` (since the user message is saved before the messages are
-  fetched) — this would have sent the latest question to Groq twice.
-- **Auto-titling**: the first message in a conversation now sets its title,
-  so "New chat" doesn't linger on the dashboard.
-- **Frontend**: built `Login.jsx`, `Register.jsx`, `App.jsx`, `main.jsx`, and
-  `api/client.js` from scratch (referenced by the notes but not included),
-  plus full Vite project scaffolding (`package.json`, `vite.config.js`,
-  `index.html`). `client.js` auto-attaches the JWT and redirects to `/login`
-  on a 401.
-- Minor `ChatPage.jsx` fixes: collision-safe temp message IDs, and a failed
-  send now restores your typed text instead of silently losing it.
-- **Fixed a login/logout bug**: `App.jsx` used to compute `isAuthenticated`
-  once from `localStorage` on first render, so navigating client-side after
-  login never picked up the new token — it just bounced back to `/login`.
-  It's now real `useState`, updated directly by `Login`/`Register` (via an
-  `onAuth` callback) and `Navbar` (via `onLogout`).
-- **Auto-generated conversation titles**: on a conversation's first message,
-  the backend asks Groq for a short 3-5 word title instead of leaving it as
-  "New chat". The chat page picks up the new title immediately from the
-  `/api/chat` response, no refresh needed.
-- **Added `Navbar.jsx`**: shows "Course Assistant" / "Dashboard" / "Logout"
-  on every authenticated page. It reads `isAuthenticated`/`onLogout` as
-  props from `App`'s state rather than its own `localStorage` read, so it
-  doesn't reintroduce the stale-auth bug above. Removed the now-redundant
-  logout button from `Dashboard.jsx`.
-- **Aligned with the frontend spec doc**: renamed the env var from
-  `VITE_API_URL` to `VITE_API_BASE_URL`, added error logging to the axios
-  response interceptor, and added a minimal `src/index.css` (box-sizing
-  reset, base font/colors) imported from `main.jsx`.
-- **Auto-seed on startup**: `index.js` now inserts the 3 default courses on
-  boot if the `courses` collection is empty — no manual script needed for a
-  fresh database. Course data was pulled out of `seedCourses.js` into
-  `src/data/defaultCourses.js` so both share one source of truth.
-- **Fixed a layout bug on the chat page**: `ChatPage` used a fixed
-  `height: 100vh` for its column layout, which didn't account for the
-  Navbar sitting above it — the page ran taller than the actual viewport,
-  pushing the message input partially out of the interactive area (visible
-  but not reliably clickable/typeable). `App` is now a proper flex column
-  (Navbar at a fixed height, route content filling the rest via `flex: 1`),
-  and `ChatPage` fills that space with `height: 100%` instead of assuming
-  the full viewport. `html/body/#root` got explicit heights in `index.css`
-  so the `100%` chain actually resolves.
-- **Fixed cut-off / unformatted responses**: two separate issues.
-  1. The chat model and `max_tokens` were hardcoded to `llama3-8b-8192` /
-     `512`, which is why longer answers (tables, code) got cut off mid-
-     sentence. Both are now env-configurable in `backend/.env`:
-     `GROQ_CHAT_MODEL` (defaults to `openai/gpt-oss-20b`, matching what
-     you're actually using) and `GROQ_CHAT_MAX_TOKENS` (defaults to
-     `1536`). The server also logs a warning if a response still gets
-     truncated, so future cutoffs are easy to spot in the backend console.
-  2. The frontend rendered `message.content` as raw text, so markdown
-     (`**bold**`, `| tables |`, code fences) showed up unrendered. Assistant
-     messages are now rendered with `react-markdown` + `remark-gfm` (for
-     table support), styled via `.md-content` rules in `index.css`. User
-     messages are left as plain text since they're just questions.
-- **Fixed answers bleeding across conversations**: because React Router
-  reuses the same `ChatPage` component instance when you navigate between
-  `/chat/:id` routes (it doesn't unmount/remount), a slow response for a
-  conversation you'd already navigated away from could still land in
-  whatever conversation you were looking at when it finally arrived — e.g.
-  asking "what is python" in a new chat while an older DBMS answer was
-  still in flight, and having that DBMS answer show up under your new
-  question. `ChatPage` now tracks the currently-viewed conversation in a
-  ref and discards any response that isn't for that conversation anymore.
+| Name | Purpose |
+| --- | --- |
+| `MONGODB_URI` | MongoDB connection string, including the database name |
+| `JWT_SECRET` | Long random string (at least 32 characters) |
+| `GROQ_API_KEY` | Key from console.groq.com |
+| `SIGNUP_CODE` | Optional. If set, sign-up requires this code |
+| `CHAT_LIMIT_PER_MINUTE` | Optional, default 5 per user |
+| `CHAT_LIMIT_PER_DAY` | Optional, default 30 per user |
+| `SITE_LIMIT_PER_DAY` | Optional, default 200 questions for everyone |
+| `GROQ_CHAT_MODEL` | Optional, main model |
+| `GROQ_FALLBACK_MODELS` | Optional, comma-separated backup models |
 
-## College platform — Phase 1: Roles & Admin Course Management
+Never commit `.env`.
 
-This adds `student`/`faculty`/`admin` roles and faculty/admin course CRUD,
-on top of everything above, without changing how the existing student
-chat/dashboard behaves.
+### Admin and demo accounts
 
-**Backend**
-- `User.role` (`student` | `faculty` | `admin`, defaults to `student`).
-  **Public registration always creates a student account** — the client
-  can never set its own role (that would be a privilege-escalation hole).
-  To create a faculty/admin account, run:
-  ```bash
-  node src/scripts/setUserRole.js someone@example.com faculty
-  ```
-- JWT payload and login/register responses now include `role`.
-- `middleware/auth.js` exports `authMiddleware` as before, plus
-  `optionalAuth`, `facultyOnly`, and `adminOnly` as properties on the same
-  export (so existing `require("./middleware/auth")` call sites are
-  unaffected). Admins pass `facultyOnly` too, since they can do everything
-  faculty can.
-- `Course` gained `modules` (`[{ title, topics[] }]`), `learningObjectives`,
-  `facultyId`, `status` (`draft`/`published`), `semester`, `branch`, `year`.
-  The existing `syllabusPoints`/`commonMistakes`/`exampleProblems` fields
-  are untouched — the AI tutor prompt in `chat.js` still reads those
-  directly. `status` defaults to `"published"` at the schema level so your
-  already-seeded DBMS/OS/PYTHON courses (which predate this field) keep
-  showing up for students; new courses created through the UI default to
-  `"draft"` unless explicitly published.
-- Routes in `routes/courses.js`:
-  - `GET /api/courses` — logged-in users, published courses only (unchanged
-    contract for the student dashboard).
-  - `GET /api/courses/mine` — faculty see their own courses; admins see
-    all courses, regardless of owner.
-  - `POST /api/courses` — faculty/admin only. Faculty can only create
-    courses owned by themselves; admins may set `facultyId` explicitly.
-  - `GET /api/courses/:id` — logged-in users, but a `draft` course 404s for anyone
-    who isn't its owning faculty or an admin (404 rather than 403, so it
-    doesn't reveal the course exists).
-  - `PUT /api/courses/:id` / `DELETE /api/courses/:id` — faculty may only
-    touch their own course; admins may touch any course.
-  - Course deletion does **not** cascade to existing conversations — an
-    intentional MVP simplification. `chat.js` already 404s gracefully if
-    a conversation's course has been deleted.
+```bash
+cd backend
+node src/scripts/setUserRole.js you@example.com admin
+node src/scripts/seedDemo.js <a-password-of-your-choice>   # optional demo teachers, students and courses
+```
 
-**Frontend**
-- `api/auth.js`: shared `getStoredUser`/`setAuth`/`clearAuth` helpers so
-  the `user` object (including `role`) is stored consistently instead of
-  just the token.
-- `App.jsx` now tracks a `user` object (not just a boolean), and adds two
-  role-gated routes: `/faculty/courses` (faculty or admin) and
-  `/admin/courses` (admin only).
-- `Navbar` shows "My Courses" for faculty/admin and "Admin" for admins,
-  plus the current user's name and role.
-- `pages/FacultyCourses.jsx`: list + create/edit form (code, name,
-  description, branch/semester/year, status, learning objectives, modules
-  with an add/remove UI, and a collapsible section for the AI-tutor
-  context fields) + delete, all scoped to `GET/POST/PUT/DELETE
-  /api/courses*`.
-- `pages/AdminCourses.jsx` is a thin wrapper around `FacultyCourses` —
-  the backend already returns *all* courses for an admin and already lets
-  an admin reassign `facultyId`, so `FacultyCourses` shows an extra
-  "Faculty user ID" field and an "(all courses)" heading when
-  `user.role === "admin"` instead of duplicating a near-identical page.
-- **Known Phase-1 limitation**: reassigning a course to a different
-  faculty member requires pasting their MongoDB `_id` by hand, since
-  there's no user-listing endpoint yet. A proper faculty picker
-  (search by name/email) is a good candidate for Phase 2, alongside a
-  `GET /api/users` admin endpoint.
+## Deploy to Vercel
+
+1. Push the repository to GitHub.
+2. In MongoDB Atlas, create a free cluster and a database user. Under Network Access allow `0.0.0.0/0`, because Vercel's addresses change, so use a strong database password.
+3. In Vercel, import the repository, keep the root directory, and add `MONGODB_URI`, `JWT_SECRET`, `GROQ_API_KEY` and optionally `SIGNUP_CODE`.
+4. Deploy, then open `/api/health`. It should return `{"status":"ok"}`.
+
+`vercel.json` builds the React app into static files and runs Express as a serverless function, so both share one address and no CORS setup is needed.
+
+## API overview
+
+| Method and path | Access |
+| --- | --- |
+| `POST /api/auth/register`, `POST /api/auth/login` | Public |
+| `POST /api/auth/password` | Logged in |
+| `GET /api/courses`, `GET /api/courses/:id` | Logged in (drafts: owner and admin only) |
+| `POST`, `PUT`, `DELETE /api/courses` | Faculty and admin (own courses for faculty) |
+| `GET`, `POST`, `DELETE /api/conversations` | Logged in (own chats only) |
+| `POST /api/chat` | Logged in, rate limited |
+| `GET /api/admin/users`, `PATCH /api/admin/users/:id`, `POST /api/admin/users/:id/reset-password` | Admin |
+
+## Known limitations and next steps
+
+- Login tokens are kept in `localStorage`. HttpOnly cookies would be safer.
+- No email verification or email-based password reset.
+- Course details are sent to the model on every question. Retrieval (RAG) over uploaded notes would scale better.
+- No automated tests yet.
+- Messages have no index on `conversationId`, which matters as data grows.
+- Deleting a course leaves its old conversations in the database.
