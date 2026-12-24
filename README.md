@@ -2,7 +2,7 @@
 
 An AI tutor for college courses. Teachers add a course's syllabus, modules and common mistakes, and students ask questions in a chat that stays on that course. Admins manage users.
 
-**Live demo:** https://course-assistant-fullstack.vercel.app/login)
+**Live demo:** https://course-assistant-fullstack.vercel.app/login
 
 ## Features
 
